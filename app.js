@@ -34,7 +34,7 @@
     : CFG.tiers.find(t => t.min != null && l.list_rank >= t.min && l.list_rank <= t.max) || CFG.tiers[CFG.tiers.length - 2];
 
   // ---------- data ----------
-  const S = { levels: [], byId: new Map(), players: [], lb: [], subs: [], changes: [] };
+  const S = { levels: [], byId: new Map(), players: [], lb: [], subs: [], changes: [], version: 0 };
   const H = { apikey: CFG.publishableKey };   // publishable key goes in "apikey" only
 
   async function getAll(path) {
@@ -50,13 +50,13 @@
 
   async function load() {
     const [levels, lb, players, subs, changes] = await Promise.all([
-      getAll("level_stats?select=*&order=list_rank.asc.nullslast,name.asc"),
+      getAll("level_stats?select=*&order=list_rank.asc.nullslast,legacy_rank.asc.nullslast,name.asc"),
       getAll("leaderboard?select=*&order=rank.asc"),
       getAll("players?select=id,name,nationality&order=name.asc"),
       getAll("submissions?select=id,player_id,level_id,completed_on,video_url&order=id.asc"),
       getAll("rank_changes?select=*&order=snapshot_id.asc")
     ]);
-    S.levels = levels; S.lb = lb; S.players = players; S.changes = changes;
+    S.levels = levels; S.lb = lb; S.players = players; S.changes = changes; S.version++;
     S.byId = new Map(levels.map(l => [l.id, l]));
     const pById = new Map(players.map(p => [p.id, p]));
     S.subs = subs.map(s => ({ ...s, player: pById.get(s.player_id), level: S.byId.get(s.level_id) })).filter(s => s.player && s.level);
@@ -173,42 +173,28 @@
     document.title = `${l.name} · ${CFG.siteName}`;
   }
 
-  // Leaderboard -----------------------------------------------------
-  function viewLeaderboard() {
-    set(html`<h1>Leaderboard</h1>
-      <div class="table-wrap" style="margin-top:1rem"><table>
-        <thead><tr><th>#</th><th>Player</th><th class="col-hide">Title</th><th class="num">Points</th>
-          <th class="num col-hide">Main</th><th class="num col-hide">Extended</th><th class="num col-hide">Legacy</th><th class="num">Total</th></tr></thead>
-        <tbody>${S.lb.map(p => html`<tr>
-          <td class="lb-rank">${p.rank}</td>
-          <td>${flag(p.nationality)}<a class="player-link" href="#/player/${encodeURIComponent(p.player)}">${p.player}</a></td>
-          <td class="lb-title col-hide">${p.title}</td>
-          <td class="num">${fmtPts(p.total_points)}</td>
-          <td class="num col-hide">${p.main_completions}</td><td class="num col-hide">${p.extended_completions}</td><td class="num col-hide">${p.legacy_completions}</td>
-          <td class="num">${p.completions}</td></tr>`)}</tbody>
-      </table></div>`);
-    document.title = `Leaderboard · ${CFG.siteName}`;
-  }
+  // Leaderboard + player panel (split view) -------------------------
+  let lbQuery = "";
 
-  // Player page -----------------------------------------------------
-  function viewPlayer(name) {
-    const p = S.players.find(x => x.name === name);
-    if (!p) return viewMissing("player");
+  function playerPanelHTML(p) {
     const lb = S.lb.find(x => x.player === p.name);
+    // Difficulty order: ranked levels first, then legacy levels in their hidden legacy order.
+    const key = l => l.list_rank != null ? l.list_rank : 1000 + (l.legacy_rank ?? 999);
     const subs = S.subs.filter(s => s.player_id === p.id)
-      .sort((a, b) => (a.level.list_rank ?? 9999) - (b.level.list_rank ?? 9999));
+      .sort((a, b) => key(a.level) - key(b.level) || a.level.name.localeCompare(b.level.name));
     const hardest = subs.find(s => s.level.list_rank != null);
 
     // "Hardest progression": each time the player beat something harder than anything before it
-    const dated = subs.filter(s => s.level.list_rank != null && s.completed_on)
-      .sort((a, b) => a.completed_on.localeCompare(b.completed_on) || a.level.list_rank - b.level.list_rank);
+    // (legacy levels count, using their hidden order)
+    const dated = subs.filter(s => s.completed_on)
+      .sort((a, b) => a.completed_on.localeCompare(b.completed_on) || key(a.level) - key(b.level));
     let best = Infinity; const recs = [];
-    for (const s of dated) if (s.level.list_rank < best) { best = s.level.list_rank; recs.push(s); }
+    for (const s of dated) if (key(s.level) < best) { best = key(s.level); recs.push(s); }
     const today = new Date().toISOString().slice(0, 10);
 
-    set(html`
-      <a class="back" href="#/leaderboard">Back to the leaderboard</a>
-      <div class="player-head">${flag(p.nationality)}<h1>${p.name}</h1></div>
+    return html`<div class="panel-body">
+      <a class="back back-mobile" href="#/leaderboard">Back to the leaderboard</a>
+      <div class="player-head">${flag(p.nationality)}<h2>${p.name}</h2></div>
       <p class="player-title">${lb ? lb.title : "No completions yet"}</p>
       <div data-slot="player-tools" data-player="${p.id}"></div>
       <div class="stats">
@@ -219,7 +205,7 @@
         <div class="stat"><b>${lb ? lb.legacy_completions : 0}</b><span>Legacy</span></div>
         ${hardest ? html`<div class="stat hardest" style="--tier:${tierFor(hardest.level).color}"><b><a class="player-link" href="#/level/${hardest.level.id}">${hardest.level.name}</a></b><span>Hardest, #${hardest.level.list_rank}</span></div>` : ""}
       </div>
-      <h2>Completed levels</h2>
+      <h3>Completed levels</h3>
       ${subs.length ? html`<div class="table-wrap"><table>
         <thead><tr><th>Rank</th><th>Level</th><th>Date beaten</th><th class="num">Points</th><th>Video</th></tr></thead>
         <tbody>${subs.map(s => html`<tr style="--tier:${tierFor(s.level).color}">
@@ -229,16 +215,81 @@
           <td class="num">${s.level.list_rank == null ? "—" : fmtPts(s.level.points)}</td>
           <td>${safeUrl(s.video_url) ? html`<a href="${safeUrl(s.video_url)}" target="_blank" rel="noopener">Watch</a>` : "—"}<span data-slot="victor" data-sub="${s.id}"></span></td></tr>`)}</tbody>
       </table></div>` : html`<p class="empty">No completions yet.</p>`}
-      ${recs.length ? html`<h2>Hardest progression</h2>
+      ${recs.length ? html`<h3>Hardest progression</h3>
         <div class="table-wrap"><table>
           <thead><tr><th>Date beaten</th><th>Level</th><th>Current rank</th><th class="num">Days as hardest</th></tr></thead>
           <tbody>${recs.map((s, i) => html`<tr style="--tier:${tierFor(s.level).color}">
             <td>${fmtDate(s.completed_on)}</td>
             <td><a class="player-link" href="#/level/${s.level.id}">${s.level.name}</a></td>
-            <td><span class="pill"></span>#${s.level.list_rank}</td>
+            <td><span class="pill"></span>${rankText(s.level.list_rank)}</td>
             <td class="num">${days(s.completed_on, i + 1 < recs.length ? recs[i + 1].completed_on : today)}${i + 1 === recs.length ? " (current)" : ""}</td></tr>`)}</tbody>
-        </table></div>` : ""}`);
-    document.title = `${p.name} · ${CFG.siteName}`;
+        </table></div>` : ""}
+    </div>`;
+  }
+
+  function lbRowsHTML() {
+    const q = lbQuery.trim().toLowerCase();
+    const best = new Map();   // player id -> hardest ranked level
+    for (const s of S.subs) if (s.level.list_rank != null && (!best.has(s.player_id) || s.level.list_rank < best.get(s.player_id).list_rank)) best.set(s.player_id, s.level);
+    const pid = new Map(S.players.map(p => [p.name, p.id]));
+    const rows = S.lb.filter(p => !q || p.player.toLowerCase().includes(q));
+    if (!rows.length) return html`<li class="empty">No players match “${lbQuery}”.</li>`;
+    const items = rows.map(p => {
+      const h = best.get(pid.get(p.player));
+      const color = (h ? tierFor(h) : CFG.tiers.find(t => t.id === "legacy")).color;
+      return html`<li><a class="lb-row" href="#/player/${encodeURIComponent(p.player)}" data-player="${p.player}" style="--tier:${color}" title="${h ? "Hardest: " + h.name + " (#" + h.list_rank + ")" : "No ranked completions"}">
+        <span class="lb-rank">${p.rank}</span>
+        <span class="lb-name">${flag(p.nationality)}${p.player}</span>
+        <span class="lb-pts">${fmtPts(p.total_points)}</span></a></li>`;
+    });
+    return html`${items}`;
+  }
+
+  // Draws the split view once, then only updates the parts that changed
+  // (so the list keeps its scroll position while you click through players).
+  function viewLeaderboard(name) {
+    let split = document.getElementById("lb-split");
+    if (!split) {
+      set(html`<div class="split" id="lb-split">
+        <aside class="lb-list" aria-label="Leaderboard">
+          <h1>Leaderboard</h1>
+          <input class="search" type="search" id="lbq" placeholder="Search players" aria-label="Search players" value="${lbQuery}">
+          <ol class="lb-rows" id="lb-rows"></ol>
+        </aside>
+        <section class="lb-panel" id="lb-panel" aria-live="polite"></section>
+      </div>`);
+      split = document.getElementById("lb-split");
+      document.getElementById("lbq").addEventListener("input", e => {
+        lbQuery = e.target.value; document.getElementById("lb-rows").innerHTML = lbRowsHTML().s; markSelected();
+      });
+      split.dataset.v = "";
+    }
+    if (split.dataset.v !== String(S.version)) {
+      document.getElementById("lb-rows").innerHTML = lbRowsHTML().s;
+      split.dataset.v = String(S.version);
+    }
+
+    // which player's panel? (none chosen on desktop = show the #1 player)
+    const chosen = name ? S.players.find(x => x.name === name) : null;
+    const shown = chosen || (name ? null : S.players.find(x => S.lb[0] && x.name === S.lb[0].player));
+    split.classList.toggle("is-player", !!name);
+    split.dataset.player = chosen ? chosen.name : (shown ? shown.name : "");
+    const panel = document.getElementById("lb-panel");
+    panel.innerHTML = shown ? playerPanelHTML(shown).s
+      : html`<div class="panel-body"><a class="back back-mobile" href="#/leaderboard">Back to the leaderboard</a><p class="empty">We couldn't find that player.</p></div>`.s;
+    panel.classList.remove("enter"); void panel.offsetWidth; panel.classList.add("enter");
+    panel.scrollTop = 0;
+    markSelected();
+    document.title = (chosen ? chosen.name + " · " : "Leaderboard · ") + CFG.siteName;
+  }
+
+  function markSelected() {
+    const split = document.getElementById("lb-split"); if (!split) return;
+    const sel = split.dataset.player;
+    document.querySelectorAll("#lb-rows .lb-row").forEach(a => {
+      if (a.dataset.player === sel) { a.setAttribute("aria-current", "true"); a.scrollIntoView({ block: "nearest" }); }
+      else a.removeAttribute("aria-current");
+    });
   }
 
   function viewMissing(what) {
@@ -258,9 +309,9 @@
     const arg = decodeURIComponent(rest.join("/"));
     setNav(page);
     const y = window.scrollY;
-    if (page === "leaderboard") viewLeaderboard();
+    if (page === "leaderboard") viewLeaderboard(null);
     else if (page === "level") viewLevel(arg);
-    else if (page === "player") viewPlayer(arg);
+    else if (page === "player") viewLeaderboard(arg);
     else if (page === "submit") viewSubmit();
     else if (page === "admin") { if (DL.adminView) DL.adminView(); else set(html`<p class="empty">Admin tools failed to load.</p>`); }
     else viewList();

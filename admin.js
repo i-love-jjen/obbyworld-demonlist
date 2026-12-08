@@ -155,10 +155,11 @@
           { name: "date", label: "Date verified", type: "date", value: prefill.date },
           { name: "video", label: "Verification video", type: "url", maxlength: 300, value: prefill.video },
           { name: "rank", label: "Rank on the list", type: "number", min: 1, max: 100, value: prefill.rank, hint: "Levels at or below this rank move down by one." },
+          { name: "legacy", label: "Legacy position", type: "number", min: 1, hint: "Only used when the rank is empty. 1 = hardest legacy level. Empty = bottom of legacy." },
           { name: "notes", label: "Notes", type: "textarea", value: prefill.notes }
         ],
         onSubmit: async v => {
-          const id = await rpc("add_level", { p_name: v.name, p_creator: blank(v.creator), p_verifier: v.verifier, p_date: blank(v.date), p_video: blank(v.video), p_rank: blank(v.rank) === null ? null : Number(v.rank), p_notes: blank(v.notes), p_request: requestId });
+          const id = await rpc("add_level", { p_name: v.name, p_creator: blank(v.creator), p_verifier: v.verifier, p_date: blank(v.date), p_video: blank(v.video), p_rank: blank(v.rank) === null ? null : Number(v.rank), p_notes: blank(v.notes), p_request: requestId, p_legacy_rank: blank(v.rank) === null && blank(v.legacy) !== null ? Number(v.legacy) : null });
           await changed("Level added.", "#/level/" + id);
         }
       });
@@ -187,13 +188,15 @@
       const l = S.byId.get(Number(id));
       openForm({
         title: "Move " + l.name, submit: "Move level",
-        intro: `Currently ${rankText(l.list_rank)}. Levels in between shift automatically, and the whole list is saved to the archive.`,
+        intro: `Currently ${rankText(l.list_rank)}${l.list_rank == null && l.legacy_rank ? ` (position ${l.legacy_rank} among legacy levels)` : ""}. Levels in between shift automatically, and the whole list is saved to the archive.`,
         fields: [
-          { name: "rank", label: "New rank", type: "number", min: 1, max: 100, value: l.list_rank, hint: "Leave empty to send it to legacy." },
+          { name: "rank", label: "New rank", type: "number", min: 1, max: 100, value: l.list_rank, hint: "Leave empty to make it a legacy level." },
+          { name: "legacy", label: "Legacy position", type: "number", min: 1, value: l.legacy_rank, hint: "Only used for legacy levels. 1 = hardest legacy level. Empty = top of legacy when moving a level off the list." },
           { name: "note", label: "Reason (shown in the history)", maxlength: 200, placeholder: l.name + " moved because…" }
         ],
         onSubmit: async v => {
-          await rpc("place_level", { p_level: l.id, p_new_rank: blank(v.rank) === null ? null : Number(v.rank), p_note: blank(v.note) });
+          const toLegacy = blank(v.rank) === null;
+          await rpc("place_level", { p_level: l.id, p_new_rank: toLegacy ? null : Number(v.rank), p_note: blank(v.note), p_legacy_rank: toLegacy && blank(v.legacy) !== null ? Number(v.legacy) : null });
           await changed("Level moved.");
         }
       });

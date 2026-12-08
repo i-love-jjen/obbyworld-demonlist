@@ -222,3 +222,45 @@ dialog.dlg h2 { margin: 0; font-size: 1.5rem; }
 @media (max-width: 760px) {
   .top nav a { padding: .4rem .65rem; font-size: .95rem; }
 }
+
+/* ================= Leaderboard split view (list left, stats right) ================= */
+main:has(.split) { max-width: 1280px; }
+.split { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+.lb-list, .lb-panel { position: sticky; top: 1rem; max-height: calc(100vh - 6.5rem); overflow-y: auto; }
+.lb-list { padding-right: .3rem; }
+.lb-list h1 { font-size: 2rem; margin: 0 0 .8rem; }
+.lb-rows { list-style: none; margin: .8rem 0 0; padding: 0; display: grid; gap: .3rem; }
+.lb-row {
+  display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .6rem; align-items: center;
+  background: var(--panel); border-left: 6px solid var(--tier); border-radius: 8px;
+  padding: .55rem .8rem .55rem .5rem; text-decoration: none; color: var(--text);
+}
+.lb-row:hover { background: var(--panel-hi); }
+.lb-row[aria-current="true"] { background: var(--text); color: var(--bg); }
+.lb-rank { font: 1.3rem/1 var(--display); text-align: right; color: var(--muted); }
+.lb-row[aria-current="true"] .lb-rank { color: var(--bg); }
+.lb-name { font-weight: 700; overflow-wrap: anywhere; }
+.lb-name .flag { margin-right: .5rem; }
+.lb-pts { font: 1.1rem var(--display); }
+
+.lb-panel { background: var(--panel); border-radius: var(--radius); padding: 1.2rem 1.4rem 1.6rem; min-height: 12rem; }
+.lb-panel .stat { background: var(--panel-hi); }
+.lb-panel tbody tr:hover { background: var(--panel-hi); }
+.player-head h2 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.6rem); }
+.lb-panel h3, .panel-body h3 { font: 1.3rem var(--display); margin: 1.8rem 0 .5rem; }
+.back-mobile { display: none; }
+.lb-panel.enter .panel-body { animation: panel-in .2s ease-out; }
+@keyframes panel-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lb-panel.enter .panel-body { animation: none; } }
+
+@media (max-width: 900px) {
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .lb-list, .lb-panel { position: static; max-height: none; overflow: visible; }
+  .split.is-player .lb-list { display: none; }
+  .split:not(.is-player) .lb-panel { display: none; }
+  .back-mobile { display: inline-block; }
+}
+
+/* polish */
+td [data-slot="victor"] { display: inline-block; white-space: nowrap; }
+.stat.hardest b { font-size: 1.1rem; overflow-wrap: break-word; }
