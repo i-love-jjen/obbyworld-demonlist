@@ -16,11 +16,14 @@
     <nav aria-label="Main">
       <a href="#/" data-nav="list">Demon list</a>
       <a href="#/leaderboard" data-nav="leaderboard">Leaderboard</a>
+      <a href="#/submit" data-nav="submit">Submit a completion</a>
+      <span data-slot="nav-admin"></span>
     </nav>
   </header>
   <main id="app" tabindex="-1"><p class="status">Loading the list…</p></main>
-  <footer class="foot">A friends-only Geometry Dash list. Points: ranks 1–100 only, legacy levels score 0.</footer>
+  <footer class="foot">A friends-only Geometry Dash list. Points: ranks 1–100 only, legacy levels score 0. <a href="#/admin">Admin</a></footer>
   <script src="config.js"></script>
   <script src="app.js"></script>
+  <script src="admin.js"></script>
 </body>
 </html>

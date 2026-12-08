@@ -31,7 +31,7 @@ img { max-width: 100%; }
 }
 .brand { font: 1.6rem/1 var(--display); color: var(--text); text-decoration: none; letter-spacing: .01em; }
 .brand span { color: var(--muted); }
-.top nav { display: flex; gap: .4rem; }
+.top nav { display: flex; flex-wrap: wrap; gap: .3rem; }
 .top nav a {
   color: var(--muted); text-decoration: none; font-weight: 700; padding: .45rem .8rem; border-radius: 999px;
 }
@@ -157,3 +157,68 @@ tbody tr:hover { background: var(--panel); }
   .col-hide { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ================= Stage 3: forms, admin tools ================= */
+[hidden] { display: none !important; }
+.lead { color: var(--muted); max-width: 60ch; margin: .6rem 0 1.4rem; }
+.form { display: grid; gap: 1rem; max-width: 560px; }
+.form.narrow { max-width: 380px; margin-top: 1.2rem; }
+.field { display: grid; gap: .3rem; }
+.field > span { font-weight: 700; }
+.field small { color: var(--muted); }
+.field input, .field select, .field textarea {
+  font: 500 1rem var(--body); color: var(--text); background: var(--panel); width: 100%;
+  border: 2px solid var(--line); border-radius: 8px; padding: .6rem .8rem;
+}
+.field textarea { resize: vertical; }
+.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--link); }
+.field input[type="date"] { color-scheme: dark; }
+.form-error { color: #ff8c9a; margin: 0; min-height: 0; font-weight: 700; }
+.form-error:empty { display: none; }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+a.btn { display: inline-block; text-decoration: none; }
+.btn.small { font-size: .85rem; padding: .3rem .8rem; margin: 0; }
+.btn.ghost { background: transparent; color: var(--text); border: 2px solid var(--line); }
+.btn.ghost:hover { background: var(--panel-hi); }
+.btn.danger { background: #ff5d73; color: #1b0710; }
+.btn.danger-text { color: #ff8c9a; }
+.btn:disabled { opacity: .55; cursor: wait; }
+.toolbar { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+td .btn.small { margin-left: .4rem; }
+
+dialog.dlg {
+  width: min(520px, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto;
+  background: var(--bg); color: var(--text); border: 2px solid var(--line); border-radius: 14px; padding: 1.4rem;
+}
+dialog.dlg::backdrop { background: rgba(8, 6, 20, .72); }
+dialog.dlg form { display: grid; gap: 1rem; }
+dialog.dlg h2 { margin: 0; font-size: 1.5rem; }
+.dlg-intro { margin: 0; color: var(--muted); }
+.dlg-actions { display: flex; justify-content: flex-end; gap: .6rem; margin-top: .4rem; }
+.dlg-actions .btn { margin: 0; }
+
+.admin-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; }
+.admin-head p { margin: 0; color: var(--muted); }
+.count-badge { display: inline-block; min-width: 1.4rem; text-align: center; font: 700 .8rem var(--body); color: var(--bg); background: #ffd447; border-radius: 999px; padding: .05rem .45rem; margin-left: .3rem; vertical-align: middle; }
+.top nav a b.count-badge { color: var(--bg); }
+.reqs { display: grid; gap: 1rem; }
+.req { background: var(--panel); border-radius: var(--radius); padding: 1rem 1.1rem; border-left: 6px solid #ffd447; }
+.req-meta { margin: 0 0 .8rem; color: var(--muted); }
+.req-meta b { color: var(--text); }
+.req-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .8rem; }
+.req-extra { margin: .7rem 0 0; color: var(--muted); }
+.req-extra.note { background: var(--panel-hi); border-radius: 8px; padding: .5rem .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.req-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+
+#toast {
+  position: fixed; left: 50%; bottom: 1.4rem; transform: translate(-50%, 140%); z-index: 50;
+  background: var(--text); color: var(--bg); font-weight: 700; padding: .65rem 1.2rem; border-radius: 999px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.4); transition: transform .25s ease; max-width: calc(100vw - 2rem);
+}
+#toast.show { transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+
+@media (max-width: 760px) {
+  .top nav a { padding: .4rem .65rem; font-size: .95rem; }
+}

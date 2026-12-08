@@ -113,6 +113,7 @@
           <p>Verified by ${top.verifier || "unknown"}${top.date_verified ? " on " + fmtDate(top.date_verified) : ""}</p>
           <p class="big">${fmtPts(top.points)} points</p></div>
       </section>` : ""}
+      <div data-slot="list-tools"></div>
       <div class="controls">
         <input class="search" type="search" id="q" placeholder="Search levels, creators or verifiers" aria-label="Search levels" value="${F.q}">
         <div class="chips" id="chips" role="group" aria-label="Filter by tier">${chipsHTML()}</div>
@@ -153,6 +154,7 @@
             <dt>Victors</dt><dd>${l.victors}</dd>
           </dl>
           ${l.notes ? html`<p class="note">${l.notes}</p>` : ""}
+          <div data-slot="level-tools" data-level="${l.id}"></div>
         </div>
       </div>
       <h2>Victors</h2>
@@ -161,7 +163,7 @@
         <tbody>${victors.map(s => html`<tr>
           <td>${flag(s.player.nationality)}<a class="player-link" href="#/player/${encodeURIComponent(s.player.name)}">${s.player.name}</a>${s.player.name === l.verifier ? html`<span class="tag">Verifier</span>` : ""}</td>
           <td>${fmtDate(s.completed_on)}</td>
-          <td>${safeUrl(s.video_url) ? html`<a href="${safeUrl(s.video_url)}" target="_blank" rel="noopener">Watch</a>` : "—"}</td></tr>`)}</tbody>
+          <td>${safeUrl(s.video_url) ? html`<a href="${safeUrl(s.video_url)}" target="_blank" rel="noopener">Watch</a>` : "—"}<span data-slot="victor" data-sub="${s.id}"></span></td></tr>`)}</tbody>
       </table></div>` : html`<p class="empty">No victors recorded yet.</p>`}
       <h2>Rank history</h2>
       ${moves.length ? html`<div class="table-wrap"><table>
@@ -208,6 +210,7 @@
       <a class="back" href="#/leaderboard">Back to the leaderboard</a>
       <div class="player-head">${flag(p.nationality)}<h1>${p.name}</h1></div>
       <p class="player-title">${lb ? lb.title : "No completions yet"}</p>
+      <div data-slot="player-tools" data-player="${p.id}"></div>
       <div class="stats">
         <div class="stat"><b>${lb ? fmtPts(lb.total_points) : 0}</b><span>Points${lb ? ", #" + lb.rank + " on the leaderboard" : ""}</span></div>
         <div class="stat"><b>${lb ? lb.completions : 0}</b><span>Completions</span></div>
@@ -224,7 +227,7 @@
           <td><a class="player-link" href="#/level/${s.level.id}">${s.level.name}</a></td>
           <td>${fmtDate(s.completed_on)}</td>
           <td class="num">${s.level.list_rank == null ? "—" : fmtPts(s.level.points)}</td>
-          <td>${safeUrl(s.video_url) ? html`<a href="${safeUrl(s.video_url)}" target="_blank" rel="noopener">Watch</a>` : "—"}</td></tr>`)}</tbody>
+          <td>${safeUrl(s.video_url) ? html`<a href="${safeUrl(s.video_url)}" target="_blank" rel="noopener">Watch</a>` : "—"}<span data-slot="victor" data-sub="${s.id}"></span></td></tr>`)}</tbody>
       </table></div>` : html`<p class="empty">No completions yet.</p>`}
       ${recs.length ? html`<h2>Hardest progression</h2>
         <div class="table-wrap"><table>
@@ -245,19 +248,24 @@
   // ---------- router ----------
   function setNav(page) {
     document.querySelectorAll("[data-nav]").forEach(a => {
-      const on = (a.dataset.nav === "leaderboard" && (page === "leaderboard" || page === "player")) || (a.dataset.nav === "list" && (page === "" || page === "level"));
+      const on = (a.dataset.nav === "leaderboard" && (page === "leaderboard" || page === "player")) || (a.dataset.nav === "list" && (page === "" || page === "level")) || a.dataset.nav === page;
       if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
   }
-  function route() {
+  const renderHooks = [];
+  function route(keepScroll) {
     const [page = "", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
     const arg = decodeURIComponent(rest.join("/"));
     setNav(page);
+    const y = window.scrollY;
     if (page === "leaderboard") viewLeaderboard();
     else if (page === "level") viewLevel(arg);
     else if (page === "player") viewPlayer(arg);
+    else if (page === "submit") viewSubmit();
+    else if (page === "admin") { if (DL.adminView) DL.adminView(); else set(html`<p class="empty">Admin tools failed to load.</p>`); }
     else viewList();
-    window.scrollTo(0, 0);
+    renderHooks.forEach(fn => fn());
+    window.scrollTo(0, keepScroll === true ? y : 0);
   }
 
   // images that fail to load (e.g. flags) just disappear
@@ -265,6 +273,76 @@
     const el = e.target;
     if (el && el.tagName === "IMG") { el.style.display = "none"; }
   }, true);
+
+  // Public submit form --------------------------------------------------
+  function viewSubmit() {
+    set(html`<h1>Submit a completion</h1>
+      <p class="lead">Beat a level on the list, or one you think belongs on it? Send it in and an admin will review it.</p>
+      <form id="sub-form" class="form" autocomplete="off">
+        <label class="field"><span>Your player name</span>
+          <input name="player" required maxlength="60" list="dl-players"><datalist id="dl-players">${S.players.map(p => html`<option value="${p.name}">`)}</datalist></label>
+        <label class="field"><span>Level</span>
+          <input name="level" required maxlength="100" list="dl-levels"><datalist id="dl-levels">${S.levels.map(l => html`<option value="${l.name}">`)}</datalist>
+          <small>Pick a level from the list, or type the name of a new one.</small></label>
+        <label class="field"><span>Date you beat it</span>
+          <input name="date" type="date" max="${new Date().toISOString().slice(0, 10)}"></label>
+        <label class="field"><span>Video link</span>
+          <input name="video" type="url" maxlength="300" placeholder="https://www.youtube.com/watch?v=…"><small>Recommended. It must start with http or https.</small></label>
+        <label class="field"><span>Where do you think it belongs?</span>
+          <input name="opinion" type="number" min="1" max="100" inputmode="numeric"><small>Optional. Only needed for levels that aren't on the list yet.</small></label>
+        <label class="field"><span>Notes</span>
+          <textarea name="notes" rows="3" maxlength="1000"></textarea></label>
+        <input class="hp" name="website" tabindex="-1" aria-hidden="true" autocomplete="off">
+        <p class="form-error" role="alert"></p>
+        <button class="btn" type="submit">Send for review</button>
+      </form>`);
+    document.title = `Submit a completion · ${CFG.siteName}`;
+    const form = document.getElementById("sub-form");
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      const err = form.querySelector(".form-error"), btn = form.querySelector("button[type=submit]");
+      err.textContent = "";
+      const f = Object.fromEntries(new FormData(form));
+      const video = (f.video || "").trim();
+      if (video && !safeUrl(video)) { err.textContent = "The video link must start with http:// or https://"; return; }
+      btn.disabled = true;
+      try {
+        if (!f.website) {   // the hidden "website" box is a spam trap: real people leave it empty
+          const res = await fetch(`${CFG.supabaseUrl}/rest/v1/submission_requests`, {
+            method: "POST",
+            headers: { ...H, "Content-Type": "application/json", Prefer: "return=minimal" },
+            body: JSON.stringify({
+              player_name: f.player.trim(), level_name: f.level.trim(),
+              completed_on: f.date || null, video_url: video || null,
+              rank_opinion: f.opinion ? Number(f.opinion) : null, notes: (f.notes || "").trim() || null
+            })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        }
+        set(html`<h1>Thanks, ${f.player.trim()}!</h1>
+          <p class="lead">Your completion of ${f.level.trim()} was sent. An admin will review it soon.</p>
+          <a class="btn" href="#/submit" id="again">Send another</a>`);
+        document.getElementById("again").addEventListener("click", e2 => { e2.preventDefault(); viewSubmit(); });
+      } catch (ex) {
+        err.textContent = "Couldn't send that. Check your details and try again. (" + ex.message + ")";
+        btn.disabled = false;
+      }
+    });
+  }
+
+  // Small toast message ------------------------------------------------------
+  function toast(msg) {
+    let t = document.getElementById("toast");
+    if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 4000);
+  }
+
+  const DL = window.DL = {
+    CFG, S, html, esc, safeUrl, fmtDate, fmtPts, tierFor, rankText, route, toast, set, raw: s => new Raw(s),
+    onRender: fn => renderHooks.push(fn),
+    refreshData: load
+  };
 
   async function start() {
     app.innerHTML = '<p class="status">Loading the list…</p>';
