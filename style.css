@@ -178,6 +178,30 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .lb-panel.enter .panel-body { animation: panel-in .15s ease-out; }
 @keyframes panel-in { from { opacity: .4; transform: translateX(10px); } to { opacity: 1; transform: none; } }
 
+/* ---------- time machine ---------- */
+.tm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .9rem; }
+.tm-bar label { font-weight: 600; }
+.tm-bar input { font: 500 1rem var(--font-body); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; }
+.notice { background: var(--surface); border: 1px solid var(--border); box-shadow: inset 4px 0 0 var(--accent); border-radius: var(--radius); padding: .6rem .9rem .6rem 1.1rem; margin: 0 0 .9rem; }
+.notice.approx { box-shadow: inset 4px 0 0 var(--warn); }
+.tm-table td:first-child { box-shadow: inset 4px 0 0 var(--tier); }
+.tm-table .rank-cell { width: 3.6rem; text-align: right; font: 700 1.1rem var(--font-heading); }
+.tm-table tr.legacy td { color: var(--muted); }
+.tm-table tr.grp th { background: var(--surface-2); color: var(--text); font: 700 1rem var(--font-heading); }
+.tm-table tr.grp small { color: var(--muted); font: 500 .85rem var(--font-body); margin-left: .3rem; }
+.tm-table td.now { color: var(--muted); }
+.top1 { list-style: none; margin: 0; padding: 0; }
+.top1 li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .8rem; padding: .55rem .9rem; border-bottom: 1px solid var(--border); }
+.top1 li:last-child { border-bottom: 0; }
+.top1 .t1-name { font-weight: 600; overflow-wrap: anywhere; }
+.top1 .t1-days { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.top1 .t1-sub { grid-column: 1 / -1; color: var(--muted); font-size: .88rem; }
+.top1 li[aria-current="true"] { background: var(--accent); color: var(--accent-text); }
+.top1 li[aria-current="true"] .t1-days, .top1 li[aria-current="true"] .t1-sub { color: inherit; }
+.top1 li[aria-current="true"] a { color: inherit; }
+.top1 a { color: inherit; }
+.note-small { font-size: .85rem; border-top: 1px solid var(--border); margin: 0; }
+
 /* ---------- forms ---------- */
 .form { display: grid; gap: 1rem; max-width: 560px; }
 .form.narrow { max-width: 380px; margin-top: 1.2rem; }

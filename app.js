@@ -187,6 +187,114 @@
     document.title = `${l.name} · ${CFG.siteName}`;
   }
 
+  // Time machine ----------------------------------------------------
+  const TM = { v: -1, snaps: [], top1: [], lists: new Map() };
+  const todayStr = () => new Date().toISOString().slice(0, 10);
+  const validDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "") && new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s;
+  const onTM = () => location.hash.replace(/^#\/?/, "").startsWith("time-machine");
+
+  async function tmLoad() {
+    if (TM.v === S.version) return;
+    const [snaps, top1] = await Promise.all([
+      getAll("list_snapshots?select=id,taken_at,reason&order=id.asc"),
+      getAll("top1_history?select=*&order=seq.asc")
+    ]);
+    TM.snaps = snaps; TM.top1 = top1; TM.lists.clear(); TM.v = S.version;
+  }
+  async function tmList(date) {
+    if (TM.lists.has(date)) return TM.lists.get(date);
+    const res = await fetch(`${CFG.supabaseUrl}/rest/v1/rpc/time_machine`, { method: "POST", headers: { ...H, "Content-Type": "application/json" }, body: JSON.stringify({ as_of: date }) });
+    if (!res.ok) throw new Error(`time_machine: HTTP ${res.status}`);
+    const rows = await res.json();
+    TM.lists.set(date, rows);
+    return rows;
+  }
+
+  function tmTopHTML(date) {
+    if (!TM.top1.length) return html`<p class="panel-body">No history yet.</p>`;
+    let active = -1;
+    TM.top1.forEach((r, i) => { if (r.became <= date) active = i; });
+    const archiveStart = TM.snaps.length ? TM.snaps[0].taken_at.slice(0, 10) : null;
+    return html`<ol class="top1">${TM.top1.map((r, i) => {
+      const lvl = S.byId.get(r.level_id);
+      return html`<li${i === active ? html` aria-current="true"` : ""}>
+        <span class="t1-name">${lvl ? html`<a href="#/level/${lvl.id}">${r.level}</a>` : r.level}${r.status === "Current #1" ? html`<span class="tag">Current #1</span>` : ""}</span>
+        <span class="t1-days">${r.days_at_top} ${r.days_at_top === 1 ? "day" : "days"}</span>
+        <span class="t1-sub">${r.verifier || "Unknown"}, ${fmtDate(r.became)}</span></li>`;
+    })}</ol>
+    <p class="panel-body note-small">${archiveStart ? "Before " + fmtDate(archiveStart) + " this is worked out from verification dates. After that it follows the real list changes." : ""}</p>`;
+  }
+
+  function tmTableHTML(rows) {
+    const main = CFG.mainListMax;
+    const groups = [
+      { title: "Main list", rows: rows.filter(r => r.pos != null && r.pos <= main) },
+      { title: "Extended list", rows: rows.filter(r => r.pos != null && r.pos > main) },
+      { title: "Legacy", rows: rows.filter(r => r.pos == null) }
+    ].filter(g => g.rows.length);
+    const rowHTML = r => {
+      const lvl = S.byId.get(r.level_id), legacy = r.pos == null;
+      const t = tierFor({ list_rank: r.pos });
+      return html`<tr class="${legacy ? "legacy" : ""}" style="--tier:${t.color}">
+        <td class="rank-cell">${legacy ? "" : r.pos}</td>
+        <td>${lvl ? html`<a class="player-link" href="#/level/${lvl.id}">${r.name}</a>` : r.name}</td>
+        <td class="col-hide">${r.creator || "—"}</td><td>${r.verifier || "—"}</td>
+        <td class="col-hide">${fmtDate(r.date_verified)}</td>
+        <td class="num now">${lvl ? rankText(lvl.list_rank) : "—"}</td></tr>`;
+    };
+    return html`<div class="table-wrap"><table class="tm-table">
+      <thead><tr><th class="num">Rank</th><th>Level</th><th class="col-hide">Creator</th><th>Verifier</th><th class="col-hide">Verified</th><th class="num">Now</th></tr></thead>
+      ${groups.map(g => html`<tbody><tr class="grp"><th colspan="6">${g.title} <small>${g.rows.length}</small></th></tr>${g.rows.map(rowHTML)}</tbody>`)}
+    </table></div>`;
+  }
+
+  async function renderTM(date) {
+    const out = document.getElementById("tm-out"); if (!out) return;
+    document.getElementById("tm-top").innerHTML = tmTopHTML(date).s;
+    let rows;
+    try { rows = await tmList(date); }
+    catch (e) { if (document.getElementById("tm-out") === out) out.innerHTML = html`<div class="error"><b>Couldn't load that date.</b><p>${e.message}</p></div>`.s; return; }
+    if (document.getElementById("tm-out") !== out || document.getElementById("tm-date").value !== date) return;   // user moved on
+    const used = [...TM.snaps].reverse().find(s => s.taken_at.slice(0, 10) <= date);
+    const ranked = rows.filter(r => r.pos != null).length;
+    const banner = used
+      ? html`<p class="notice"><b>Exact list.</b> This is the list as it stood on ${fmtDate(date)}. Last recorded change: ${used.reason || "list updated"} (${fmtDateTime(used.taken_at)}).</p>`
+      : html`<p class="notice approx"><b>Best guess.</b> This date is before the archive started, so the list is rebuilt from verification dates. Levels keep the order they had when the archive began, and levels with no verified date are missing.</p>`;
+    out.innerHTML = (rows.length
+      ? html`${banner}<p class="count">${ranked} ranked ${ranked === 1 ? "level" : "levels"}${rows.length > ranked ? ` and ${rows.length - ranked} legacy` : ""}</p>${tmTableHTML(rows)}`
+      : html`${banner}<p class="empty">No levels had been verified by this date.</p>`).s;
+  }
+
+  async function viewTimeMachine(arg) {
+    let date = validDate(arg) ? arg : todayStr();
+    if (date > todayStr()) date = todayStr();
+    set(html`<p class="status">Loading the time machine…</p>`);
+    document.title = `Time machine · ${CFG.siteName}`;
+    await tmLoad();
+    if (!onTM()) return;   // navigated away while loading
+    set(html`
+      <div class="page-head"><h1>Time machine</h1><p>See the list as it was on any date</p></div>
+      <div class="layout">
+        <div class="main-col">
+          <div class="tm-bar"><label for="tm-date">Travel to</label>
+            <input type="date" id="tm-date" value="${date}" max="${todayStr()}">
+            <button type="button" class="btn ghost small" id="tm-today">Today</button></div>
+          <div id="tm-out"><p class="status">Loading…</p></div>
+        </div>
+        <aside class="side-col"><section class="panel"><h2>Top 1 history</h2><div id="tm-top"></div></section></aside>
+      </div>`);
+    const input = document.getElementById("tm-date");
+    const go = v => {
+      if (!validDate(v)) return;
+      if (v > todayStr()) v = input.value = todayStr();
+      history.replaceState(null, "", "#/time-machine/" + v);   // keeps the link shareable without redrawing the page
+      renderTM(v);
+    };
+    input.addEventListener("change", () => go(input.value));
+    document.getElementById("tm-today").addEventListener("click", () => { input.value = todayStr(); go(input.value); });
+    renderTM(date);
+  }
+
   // Leaderboard + player panel (split view) -------------------------
   let lbQuery = "";
 
@@ -326,6 +434,7 @@
     if (page === "leaderboard") viewLeaderboard(null);
     else if (page === "level") viewLevel(arg);
     else if (page === "player") viewLeaderboard(arg);
+    else if (page === "time-machine") viewTimeMachine(arg).catch(err => { console.error(err); set(html`<div class="error"><b>Couldn't load the time machine.</b><p>${err.message}</p></div>`); });
     else if (page === "submit") viewSubmit();
     else if (page === "admin") { if (DL.adminView) DL.adminView(); else set(html`<p class="empty">Admin tools failed to load.</p>`); }
     else viewList();
