@@ -1,0 +1,284 @@
+(() => {
+  "use strict";
+  const CFG = window.DEMON_LIST;
+  const app = document.getElementById("app");
+
+  // ---------- safe HTML helpers (everything is escaped unless wrapped in raw) ----------
+  class Raw { constructor(s) { this.s = s; } }
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const str = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(str).join("") : (v == null || v === false) ? "" : esc(v);
+  const html = (parts, ...vals) => new Raw(parts.reduce((o, p, i) => o + p + (i < vals.length ? str(vals[i]) : ""), ""));
+  const safeUrl = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ""; } catch { return ""; } };
+
+  // ---------- formatting ----------
+  const fmtDate = iso => iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
+  const fmtDateTime = iso => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const fmtPts = n => Number(n).toLocaleString("en-GB", { maximumFractionDigits: 3 });
+  const days = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
+  const rankText = r => r == null ? "Legacy" : "#" + r;
+  const ytId = u => { const m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(u || ""); return m ? m[1] : null; };
+
+  const regionNames = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
+  const countryName = c => { try { return regionNames ? regionNames.of(c) : c; } catch { return c; } };
+  const flag = (code, big) => /^[A-Z]{2}$/.test(code || "")
+    ? html`<img class="flag" src="https://flagcdn.com/w40/${code.toLowerCase()}.png" alt="${countryName(code)}" title="${countryName(code)}">` : "";
+
+  const thumb = (url, cls = "thumb", large = false) => {
+    const id = ytId(url);
+    return id ? html`<img class="${cls}" loading="lazy" alt="" src="https://i.ytimg.com/vi/${id}/${large ? "hqdefault" : "mqdefault"}.jpg">`
+              : html`<div class="${cls} none">no video</div>`;
+  };
+
+  const tierFor = l => l.list_rank == null
+    ? CFG.tiers.find(t => t.id === "legacy")
+    : CFG.tiers.find(t => t.min != null && l.list_rank >= t.min && l.list_rank <= t.max) || CFG.tiers[CFG.tiers.length - 2];
+
+  // ---------- data ----------
+  const S = { levels: [], byId: new Map(), players: [], lb: [], subs: [], changes: [] };
+  const H = { apikey: CFG.publishableKey };   // publishable key goes in "apikey" only
+
+  async function getAll(path) {
+    const out = [], size = 1000;
+    for (let offset = 0; ; offset += size) {
+      const res = await fetch(`${CFG.supabaseUrl}/rest/v1/${path}&limit=${size}&offset=${offset}`, { headers: H });
+      if (!res.ok) throw new Error(`${path.split("?")[0]}: HTTP ${res.status}`);
+      const rows = await res.json();
+      out.push(...rows);
+      if (rows.length < size) return out;
+    }
+  }
+
+  async function load() {
+    const [levels, lb, players, subs, changes] = await Promise.all([
+      getAll("level_stats?select=*&order=list_rank.asc.nullslast,name.asc"),
+      getAll("leaderboard?select=*&order=rank.asc"),
+      getAll("players?select=id,name,nationality&order=name.asc"),
+      getAll("submissions?select=id,player_id,level_id,completed_on,video_url&order=id.asc"),
+      getAll("rank_changes?select=*&order=snapshot_id.asc")
+    ]);
+    S.levels = levels; S.lb = lb; S.players = players; S.changes = changes;
+    S.byId = new Map(levels.map(l => [l.id, l]));
+    const pById = new Map(players.map(p => [p.id, p]));
+    S.subs = subs.map(s => ({ ...s, player: pById.get(s.player_id), level: S.byId.get(s.level_id) })).filter(s => s.player && s.level);
+  }
+
+  // ---------- views ----------
+  const set = view => { app.innerHTML = view.s; };
+
+  // Demon list ------------------------------------------------------
+  const F = { q: "", tier: "all" };
+
+  function rowHTML(l) {
+    const t = tierFor(l), legacy = l.list_rank == null;
+    return html`<a class="row${legacy ? " legacy" : ""}" href="#/level/${l.id}" style="--tier:${t.color}">
+      <span class="rank">${legacy ? "" : l.list_rank}</span>
+      ${thumb(l.video_url)}
+      <span class="main"><span class="name">${l.name}</span>
+        <span class="sub">${l.verifier ? html`<span>Verified by ${l.verifier}</span>` : ""}${l.creator ? html`<span>Made by ${l.creator}</span>` : ""}</span></span>
+      <span class="vic">${l.victors} ${l.victors === 1 ? "victor" : "victors"}</span>
+      <span class="pts">${legacy ? "—" : fmtPts(l.points)}</span>
+    </a>`;
+  }
+
+  function resultsHTML() {
+    const q = F.q.trim().toLowerCase();
+    const shown = S.levels.filter(l => {
+      if (F.tier !== "all" && tierFor(l).id !== F.tier) return false;
+      return !q || [l.name, l.creator, l.verifier].some(v => v && v.toLowerCase().includes(q));
+    });
+    if (!shown.length) return html`<p class="empty">No levels match “${F.q}”. Try a level, creator or verifier name.</p>`;
+    const main = CFG.mainListMax, maxRank = Math.max(...S.levels.map(l => l.list_rank || 0));
+    const groups = [
+      { title: "Main list", range: `1–${main}`, rows: shown.filter(l => l.list_rank != null && l.list_rank <= main) },
+      { title: "Extended list", range: `${main + 1}–${maxRank}`, rows: shown.filter(l => l.list_rank > main) },
+      { title: "Legacy", range: "no rank, 0 points", rows: shown.filter(l => l.list_rank == null) }
+    ];
+    return html`<p class="count">${shown.length} ${shown.length === 1 ? "level" : "levels"}</p>
+      ${groups.filter(g => g.rows.length).map(g => html`<h2 class="group">${g.title} <small>${g.range}</small></h2>
+        <div class="rows">${g.rows.map(rowHTML)}</div>`)}`;
+  }
+
+  function chipsHTML() {
+    const chip = (id, label, color) => html`<button type="button" class="chip" data-tier="${id}" aria-pressed="${String(F.tier === id)}" ${color ? html`style="--tier:${color}"` : ""}>${color ? html`<i></i>` : ""}${label}</button>`;
+    return html`${chip("all", "All")}${CFG.tiers.map(t => chip(t.id, t.label, t.color))}`;
+  }
+
+  function viewList() {
+    const top = S.levels.find(l => l.list_rank === 1);
+    set(html`
+      ${top ? html`<section class="feature" style="--tier:${tierFor(top).color}">
+        <a class="cover" href="#/level/${top.id}">${thumb(top.video_url, "thumb-lg", true)}</a>
+        <div><span class="kicker">Current #1</span>
+          <h1><a class="cover" href="#/level/${top.id}">${top.name}</a></h1>
+          <p>Verified by ${top.verifier || "unknown"}${top.date_verified ? " on " + fmtDate(top.date_verified) : ""}</p>
+          <p class="big">${fmtPts(top.points)} points</p></div>
+      </section>` : ""}
+      <div class="controls">
+        <input class="search" type="search" id="q" placeholder="Search levels, creators or verifiers" aria-label="Search levels" value="${F.q}">
+        <div class="chips" id="chips" role="group" aria-label="Filter by tier">${chipsHTML()}</div>
+      </div>
+      <div id="results">${resultsHTML()}</div>`);
+    document.getElementById("q").addEventListener("input", e => { F.q = e.target.value; document.getElementById("results").innerHTML = resultsHTML().s; });
+    document.getElementById("chips").addEventListener("click", e => {
+      const b = e.target.closest("[data-tier]"); if (!b) return;
+      F.tier = b.dataset.tier;
+      document.getElementById("chips").innerHTML = chipsHTML().s;
+      document.getElementById("results").innerHTML = resultsHTML().s;
+    });
+    document.title = CFG.siteName;
+  }
+
+  // Level page ------------------------------------------------------
+  function viewLevel(id) {
+    const l = S.byId.get(Number(id));
+    if (!l) return viewMissing("level");
+    const t = tierFor(l), video = safeUrl(l.video_url);
+    const victors = S.subs.filter(s => s.level_id === l.id)
+      .sort((a, b) => (a.completed_on || "9999").localeCompare(b.completed_on || "9999") || a.id - b.id);
+    const moves = S.changes.filter(c => c.level_id === l.id).sort((a, b) => b.snapshot_id - a.snapshot_id);
+    const listName = l.list_type === "main" ? "Main list" : l.list_type === "extended" ? "Extended list" : "Legacy";
+    set(html`
+      <a class="back" href="#/">Back to the list</a>
+      <div class="level-head" style="--tier:${t.color}">
+        ${video ? html`<a class="watch" href="${video}" target="_blank" rel="noopener">${thumb(l.video_url, "thumb-lg", true)}<span>Watch video</span></a>` : thumb(null, "thumb-lg")}
+        <div>
+          <span class="badge">${l.list_rank == null ? "Legacy" : "#" + l.list_rank}</span>
+          <h1>${l.name}</h1>
+          <dl class="facts">
+            <dt>List</dt><dd>${listName}</dd>
+            <dt>Points</dt><dd>${l.list_rank == null ? "0 (legacy)" : fmtPts(l.points)}</dd>
+            <dt>Made by</dt><dd>${l.creator || "Unknown"}</dd>
+            <dt>Verified by</dt><dd>${l.verifier ? html`<a class="player-link" href="#/player/${encodeURIComponent(l.verifier)}">${l.verifier}</a>` : "Unknown"}</dd>
+            <dt>Date verified</dt><dd>${fmtDate(l.date_verified)}</dd>
+            <dt>Victors</dt><dd>${l.victors}</dd>
+          </dl>
+          ${l.notes ? html`<p class="note">${l.notes}</p>` : ""}
+        </div>
+      </div>
+      <h2>Victors</h2>
+      ${victors.length ? html`<div class="table-wrap"><table>
+        <thead><tr><th>Player</th><th>Date beaten</th><th>Video</th></tr></thead>
+        <tbody>${victors.map(s => html`<tr>
+          <td>${flag(s.player.nationality)}<a class="player-link" href="#/player/${encodeURIComponent(s.player.name)}">${s.player.name}</a>${s.player.name === l.verifier ? html`<span class="tag">Verifier</span>` : ""}</td>
+          <td>${fmtDate(s.completed_on)}</td>
+          <td>${safeUrl(s.video_url) ? html`<a href="${safeUrl(s.video_url)}" target="_blank" rel="noopener">Watch</a>` : "—"}</td></tr>`)}</tbody>
+      </table></div>` : html`<p class="empty">No victors recorded yet.</p>`}
+      <h2>Rank history</h2>
+      ${moves.length ? html`<div class="table-wrap"><table>
+        <thead><tr><th>Date</th><th>Move</th><th>Reason</th></tr></thead>
+        <tbody>${moves.map(m => html`<tr><td>${fmtDateTime(m.taken_at)}</td><td>${rankText(m.old_rank)} → ${rankText(m.new_rank)}</td><td>${m.reason || ""}</td></tr>`)}</tbody>
+      </table></div>` : html`<p class="empty">No moves recorded yet. Any time this level changes rank, it will show up here.</p>`}`);
+    document.title = `${l.name} · ${CFG.siteName}`;
+  }
+
+  // Leaderboard -----------------------------------------------------
+  function viewLeaderboard() {
+    set(html`<h1>Leaderboard</h1>
+      <div class="table-wrap" style="margin-top:1rem"><table>
+        <thead><tr><th>#</th><th>Player</th><th class="col-hide">Title</th><th class="num">Points</th>
+          <th class="num col-hide">Main</th><th class="num col-hide">Extended</th><th class="num col-hide">Legacy</th><th class="num">Total</th></tr></thead>
+        <tbody>${S.lb.map(p => html`<tr>
+          <td class="lb-rank">${p.rank}</td>
+          <td>${flag(p.nationality)}<a class="player-link" href="#/player/${encodeURIComponent(p.player)}">${p.player}</a></td>
+          <td class="lb-title col-hide">${p.title}</td>
+          <td class="num">${fmtPts(p.total_points)}</td>
+          <td class="num col-hide">${p.main_completions}</td><td class="num col-hide">${p.extended_completions}</td><td class="num col-hide">${p.legacy_completions}</td>
+          <td class="num">${p.completions}</td></tr>`)}</tbody>
+      </table></div>`);
+    document.title = `Leaderboard · ${CFG.siteName}`;
+  }
+
+  // Player page -----------------------------------------------------
+  function viewPlayer(name) {
+    const p = S.players.find(x => x.name === name);
+    if (!p) return viewMissing("player");
+    const lb = S.lb.find(x => x.player === p.name);
+    const subs = S.subs.filter(s => s.player_id === p.id)
+      .sort((a, b) => (a.level.list_rank ?? 9999) - (b.level.list_rank ?? 9999));
+    const hardest = subs.find(s => s.level.list_rank != null);
+
+    // "Hardest progression": each time the player beat something harder than anything before it
+    const dated = subs.filter(s => s.level.list_rank != null && s.completed_on)
+      .sort((a, b) => a.completed_on.localeCompare(b.completed_on) || a.level.list_rank - b.level.list_rank);
+    let best = Infinity; const recs = [];
+    for (const s of dated) if (s.level.list_rank < best) { best = s.level.list_rank; recs.push(s); }
+    const today = new Date().toISOString().slice(0, 10);
+
+    set(html`
+      <a class="back" href="#/leaderboard">Back to the leaderboard</a>
+      <div class="player-head">${flag(p.nationality)}<h1>${p.name}</h1></div>
+      <p class="player-title">${lb ? lb.title : "No completions yet"}</p>
+      <div class="stats">
+        <div class="stat"><b>${lb ? fmtPts(lb.total_points) : 0}</b><span>Points${lb ? ", #" + lb.rank + " on the leaderboard" : ""}</span></div>
+        <div class="stat"><b>${lb ? lb.completions : 0}</b><span>Completions</span></div>
+        <div class="stat"><b>${lb ? lb.main_completions : 0}</b><span>Main list</span></div>
+        <div class="stat"><b>${lb ? lb.extended_completions : 0}</b><span>Extended list</span></div>
+        <div class="stat"><b>${lb ? lb.legacy_completions : 0}</b><span>Legacy</span></div>
+        ${hardest ? html`<div class="stat hardest" style="--tier:${tierFor(hardest.level).color}"><b><a class="player-link" href="#/level/${hardest.level.id}">${hardest.level.name}</a></b><span>Hardest, #${hardest.level.list_rank}</span></div>` : ""}
+      </div>
+      <h2>Completed levels</h2>
+      ${subs.length ? html`<div class="table-wrap"><table>
+        <thead><tr><th>Rank</th><th>Level</th><th>Date beaten</th><th class="num">Points</th><th>Video</th></tr></thead>
+        <tbody>${subs.map(s => html`<tr style="--tier:${tierFor(s.level).color}">
+          <td><span class="pill"></span>${rankText(s.level.list_rank)}</td>
+          <td><a class="player-link" href="#/level/${s.level.id}">${s.level.name}</a></td>
+          <td>${fmtDate(s.completed_on)}</td>
+          <td class="num">${s.level.list_rank == null ? "—" : fmtPts(s.level.points)}</td>
+          <td>${safeUrl(s.video_url) ? html`<a href="${safeUrl(s.video_url)}" target="_blank" rel="noopener">Watch</a>` : "—"}</td></tr>`)}</tbody>
+      </table></div>` : html`<p class="empty">No completions yet.</p>`}
+      ${recs.length ? html`<h2>Hardest progression</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date beaten</th><th>Level</th><th>Current rank</th><th class="num">Days as hardest</th></tr></thead>
+          <tbody>${recs.map((s, i) => html`<tr style="--tier:${tierFor(s.level).color}">
+            <td>${fmtDate(s.completed_on)}</td>
+            <td><a class="player-link" href="#/level/${s.level.id}">${s.level.name}</a></td>
+            <td><span class="pill"></span>#${s.level.list_rank}</td>
+            <td class="num">${days(s.completed_on, i + 1 < recs.length ? recs[i + 1].completed_on : today)}${i + 1 === recs.length ? " (current)" : ""}</td></tr>`)}</tbody>
+        </table></div>` : ""}`);
+    document.title = `${p.name} · ${CFG.siteName}`;
+  }
+
+  function viewMissing(what) {
+    set(html`<a class="back" href="#/">Back to the list</a><p class="empty">We couldn't find that ${what}. It may have been renamed or removed.</p>`);
+  }
+
+  // ---------- router ----------
+  function setNav(page) {
+    document.querySelectorAll("[data-nav]").forEach(a => {
+      const on = (a.dataset.nav === "leaderboard" && (page === "leaderboard" || page === "player")) || (a.dataset.nav === "list" && (page === "" || page === "level"));
+      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+  }
+  function route() {
+    const [page = "", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
+    const arg = decodeURIComponent(rest.join("/"));
+    setNav(page);
+    if (page === "leaderboard") viewLeaderboard();
+    else if (page === "level") viewLevel(arg);
+    else if (page === "player") viewPlayer(arg);
+    else viewList();
+    window.scrollTo(0, 0);
+  }
+
+  // images that fail to load (e.g. flags) just disappear
+  document.addEventListener("error", e => {
+    const el = e.target;
+    if (el && el.tagName === "IMG") { el.style.display = "none"; }
+  }, true);
+
+  async function start() {
+    app.innerHTML = '<p class="status">Loading the list…</p>';
+    try {
+      await load();
+      route();
+      window.addEventListener("hashchange", route);
+    } catch (err) {
+      console.error(err);
+      app.innerHTML = `<div class="error"><b>Couldn't load the list.</b>
+        <p>The database may be paused or offline. Open your Supabase dashboard, check the project is running, then try again.</p>
+        <p><small>${esc(err.message)}</small></p><button type="button" id="retry">Try again</button></div>`;
+      document.getElementById("retry").addEventListener("click", start);
+    }
+  }
+  start();
+})();
