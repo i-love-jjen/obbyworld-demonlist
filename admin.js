@@ -289,7 +289,7 @@
       const kind = el.dataset.slot;
       if (!admin) { el.innerHTML = ""; return; }
       if (kind === "nav-admin") el.innerHTML = `<a href="#/admin" data-nav="admin">Admin${pendingCount ? ` <b class="count-badge">${pendingCount}</b>` : ""}</a>`;
-      else if (kind === "list-tools") el.innerHTML = `<div class="toolbar">${btn("add-level", "Add a level")}</div>`;
+      else if (kind === "list-tools") el.innerHTML = `<section class="panel"><h2>Admin</h2><div class="panel-body"><div class="toolbar">${btn("add-level", "Add a level")}</div></div></section>`;
       else if (kind === "level-tools") el.innerHTML = `<div class="toolbar">${btn("edit-level", "Edit details", { id: el.dataset.level })}${btn("move-level", "Move on the list", { id: el.dataset.level })}${btn("add-completion", "Add a completion", { id: el.dataset.level })}</div>`;
       else if (kind === "player-tools") el.innerHTML = `<div class="toolbar">${btn("edit-player", "Edit player", { id: el.dataset.player })}</div>`;
       else if (kind === "victor") el.innerHTML = ` ${btn("edit-completion", "Edit", { sub: el.dataset.sub }, "ghost")}${btn("remove-completion", "Remove", { sub: el.dataset.sub }, "ghost danger-text")}`;

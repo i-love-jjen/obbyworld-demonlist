@@ -5,7 +5,8 @@
 // NEVER paste a "secret" / "service_role" key here.
 // ---------------------------------------------------------------
 window.DEMON_LIST = {
-  siteName: "Obby World Demon List",
+  siteName: "Obby World Demon List",   // shown in the top bar and the browser tab
+  theme: "dark",                       // "dark", "light" or "midnight" (colours live in theme.css)
   supabaseUrl: "https://vjmothichvtapvhhcicg.supabase.co",
   publishableKey: "sb_publishable_up7Rd87ITVu5TgoXB1-rFw_yPcRVd1y",
 

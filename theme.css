@@ -1,0 +1,73 @@
+/* =====================================================================
+   THEME: the ONE file to edit for colours, fonts and shape.
+   Everything else on the site reads these values.
+   ===================================================================== */
+
+/* ---------- FONTS ----------
+   To change a font: pick one on fonts.google.com, copy its name into the
+   @import line below (spaces become +), and put the same name in
+   --font-body / --font-heading. Keep the fallbacks after the name.        */
+@import url("https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap");
+
+:root {
+  --font-body:    "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-heading: "Barlow Semi Condensed", "Barlow", system-ui, sans-serif;
+
+  /* ---------- SHAPE ---------- */
+  --radius: 4px;            /* 0 = square corners, 8px = softer */
+  --max-width: 1200px;      /* widest the page gets on big screens */
+}
+
+/* ---------- COLOURS ----------
+   Pick a look in config.js:  theme: "dark" | "light" | "midnight"
+   Or edit any value below.
+   bg        page background          surface    panels, header, table rows
+   surface-2 table headers, hover     border     all thin lines
+   text      main text                muted      secondary text
+   accent    links, buttons, active tab         accent-text  text ON accent buttons
+   danger    delete / errors          warn       "pending" badges  (on-warn = text on it) */
+
+:root, :root[data-theme="dark"] {
+  --bg: #161a21;
+  --surface: #1e232d;
+  --surface-2: #272d3a;
+  --border: #353d4f;
+  --text: #e8ebf2;
+  --muted: #9aa4b8;
+  --accent: #4d8dff;
+  --accent-text: #0a1020;
+  --danger: #ff6b7a;
+  --warn: #f5c542;
+  --on-warn: #1b1500;
+  color-scheme: dark;
+}
+
+:root[data-theme="midnight"] {
+  --bg: #0d1017;
+  --surface: #141923;
+  --surface-2: #1c2330;
+  --border: #2a3345;
+  --text: #e6e9f2;
+  --muted: #8f9ab0;
+  --accent: #5b9bff;
+  --accent-text: #08111f;
+  --danger: #ff7a88;
+  --warn: #f5c542;
+  --on-warn: #1b1500;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f1f3f8;
+  --surface: #ffffff;
+  --surface-2: #eaeef5;
+  --border: #d3d9e5;
+  --text: #1b2230;
+  --muted: #586379;
+  --accent: #1f64d8;
+  --accent-text: #ffffff;
+  --danger: #c4293a;
+  --warn: #f0b429;
+  --on-warn: #2b1f00;
+  color-scheme: light;
+}
